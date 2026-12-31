@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>料金比較シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <!-- ヘッダー -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="text-xl md:text-2xl font-bold text-slate-900">
+          スマホ契約 複数台シミュレーター
+        </h1>
+        <p class="text-xs md:text-sm text-slate-500">
+          最大5台まで個別にプラン・端末・オプションを設定して月額・2年間総額を比較
+        </p>
+      </div>
+      <div class="flex items-center gap-2 no-print">
+        <button id="copySummaryBtn" class="px-3 py-2 text-sm font-medium rounded-lg border border-slate-300 bg-white hover:bg-slate-50 transition">
+          結果をコピー
+        </button>
+        <button onclick="window.print()" class="px-3 py-2 text-sm font-medium rounded-lg bg-slate-900 text-white hover:bg-slate-800 transition">
+          印刷 / PDF保存
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+    <!-- サマリーカード -->
+    <section class="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <div class="text-xs font-medium text-slate-500">合計 月額料金（税込目安）</div>
+        <div id="totalMonthly" class="text-3xl font-bold text-indigo-600 mt-1">¥0</div>
+        <div id="deviceCountLabel" class="text-xs text-slate-500 mt-1">対象: 1台</div>
+      </div>
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <div class="text-xs font-medium text-slate-500">合計 初期費用（事務手数料・頭金など）</div>
+        <div id="totalInitial" class="text-3xl font-bold text-slate-800 mt-1">¥0</div>
+        <div class="text-xs text-slate-500 mt-1">下取り総額は端末分割/一括から控除</div>
+      </div>
+      <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+        <div class="text-xs font-medium text-slate-500">合計 2年間トータルコスト</div>
+        <div id="total24Months" class="text-3xl font-bold text-emerald-600 mt-1">¥0</div>
+        <div class="text-xs text-slate-500 mt-1">月額×24ヶ月 ＋ 初期費用 ＋ 残債調整</div>
+      </div>
+    </section>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- 左カラム：端末設定 -->
+      <section class="lg:col-span-6 space-y-4">
+        <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="font-bold text-slate-900">回線・端末の設定（最大5台）</h2>
+            <button id="addDeviceBtn" class="no-print text-xs font-semibold px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition">
+              ＋ 台数を追加
+            </button>
+          </div>
+
+          <!-- タブ一覧 -->
+          <div id="deviceTabs" class="flex flex-wrap gap-2 mb-4 no-print"></div>
+
+          <!-- 編集フォーム -->
+          <div id="deviceForm" class="space-y-4"></div>
+        </div>
+      </section>
+
+      <!-- 右カラム：グラフ -->
+      <section class="lg:col-span-6 space-y-4">
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="font-bold text-slate-900 mb-3">端末別 2年間トータルコスト比較</h2>
+          <div class="h-64">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200">
+          <h2 class="font-bold text-slate-900 mb-3">全回線 2年間コスト内訳</h2>
+          <div class="h-56 flex items-center justify-center">
+            <canvas id="doughnutChart"></canvas>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 比較テーブル -->
+    <section class="bg-white rounded-2xl p-5 shadow-sm border border-slate-200 overflow-x-auto">
+      <h2 class="font-bold text-slate-900 mb-3">全端末 料金比較表</h2>
+      <table class="w-full text-sm text-left border-collapse min-w-[760px]">
+        <thead>
+          <tr class="border-b border-slate-200 text-slate-500 text-xs">
+            <th class="py-2.5 px-3">端末名</th>
+            <th class="py-2.5 px-3">キャリア</th>
+            <th class="py-2.5 px-3">プラン</th>
+            <th class="py-2.5 px-3">契約種別</th>
+            <th class="py-2.5 px-3 text-right">プラン＋OP</th>
+            <th class="py-2.5 px-3 text-right">割引合計</th>
+            <th class="py-2.5 px-3 text-right">端末月額</th>
+            <th class="py-2.5 px-3 text-right">月額合計</th>
+            <th class="py-2.5 px-3 text-right">2年間総額</th>
+          </tr>
+        </thead>
+        <tbody id="comparisonTableBody" class="divide-y divide-slate-100"></tbody>
+      </table>
+      <p class="text-xs text-slate-400 mt-3">
+        ※ 料金は入力・選択した目安額（税込）をもとにしたシミュレーションです。実際のキャンペーン・割引適用条件・事務手数料は各キャリア公式サイトでご確認ください。
+      </p>
+    </section>
+  </main>
+
+  <script>
+    // キャリア別プリセットプラン（月額目安・税込）
+    const CARRIER_PLANS = {
+      SoftBank: [
+        { name: "ペイトク2（無制限）", price: 9625 },
+        { name: "テイガク無制限", price: 7425 },
+        { name: "ミニフィット2（〜3GB）", price: 4378 },
+        { name: "スマホデビュープラン2（20GB）", price: 3916 },
+        { name: "カスタム入力", price: 0 }
+      ],
+      docomo: [
+        { name: "ドコモ MAX", price: 8448 },
+        { name: "ドコモ mini2（〜4GB）", price: 3850 },
+        { name: "ahamo（30GB）", price: 2970 },
+        { name: "ahamoポイ活", price: 5170 },
+        { name: "カスタム入力", price: 0 }
+      ],
+      au: [
+        { name: "auバリューリンクプラン", price: 8008 },
+        { name: "マネ活2", price: 8778 },
+        { name: "スマホミニプラン（〜4GB）", price: 4928 },
+        { name: "povo2.0（トッピング目安）", price: 2700 },
+        { name: "カスタム入力", price: 0 }
+      ],
+      楽天モバイル: [
+        { name: "Rakuten最強プラン（〜3GB）", price: 1078 },
+        { name: "Rakuten最強プラン（〜20GB）", price: 2178 },
+        { name: "Rakuten最強プラン（無制限）", price: 3278 },
+        { name: "カスタム入力", price: 0 }
+      ],
+      ワイモバイル: [
+        { name: "シンプル3 S（5GB）", price: 3058 },
+        { name: "シンプル3 M（35GB）", price: 4158 },
+        { name: "シンプル3 L（45GB）", price: 5258 },
+        { name: "カスタム入力", price: 0 }
+      ],
+      UQモバイル: [
+        { name: "コミコミプランバリュー", price: 3828 },
+        { name: "トクトクプラン2", price: 4048 },
+        { name: "ミニミニプラン（4GB）", price: 2365 },
+        { name: "カスタム入力", price: 0 }
+      ]
+    };
+
+    const CALL_OPTIONS = [
+      { name: "通話オプションなし（従量）", price: 0 },
+      { name: "5分かけ放題", price: 880 },
+      { name: "10分かけ放題", price: 880 },
+      { name: "時間無制限かけ放題", price: 1980 }
+    ];
+
+    const CONTRACT_TYPES = ["新規契約", "乗り換え（MNP）", "機種変更"];
+    const INSTALLMENTS = [1, 12, 24, 36, 48];
+
+    // 状態管理（最大5台）
+    let devices = [
+      {
+        id: 1,
+        label: "1台目（自分）",
+        carrier: "SoftBank",
+        planName: "テイガク無制限",
+        planPrice: 7425,
+        contractType: "乗り換え（MNP）",
+        callOptionPrice: 880,
+        extraOptionPrice: 550,
+        discountFamily: 1210,
+        discountInternet: 1100,
+        discountCard: 187,
+        devicePrice: 120000,
+        tradeIn: 20000,
+        installments: 24,
+        initialFee: 3850
+      },
+      {
+        id: 2,
+        label: "2台目（家族）",
+        carrier: "楽天モバイル",
+        planName: "Rakuten最強プラン（〜20GB）",
+        planPrice: 2178,
+        contractType: "乗り換え（MNP）",
+        callOptionPrice: 0,
+        extraOptionPrice: 0,
+        discountFamily: 110,
+        discountInternet: 0,
+        discountCard: 0,
+        devicePrice: 60000,
+        tradeIn: 0,
+        installments: 24,
+        initialFee: 0
+      }
+    ];
+
+    let activeIndex = 0;
+    let barChart = null;
+    let doughnutChart = null;
+
+    function formatYen(n) {
+      return "¥" + Math.round(n).toLocaleString("ja-JP");
+    }
+
+    function calcDevice(d) {
+      const baseAndOp = Number(d.planPrice) + Number(d.callOptionPrice) + Number(d.extraOptionPrice);
+      const totalDiscount = Number(d.discountFamily) + Number(d.discountInternet) + Number(d.discountCard);
+      const serviceMonthly = Math.max(0, baseAndOp - totalDiscount);
+
+      const netDevicePrice = Math.max(0, Number(d.devicePrice) - Number(d.tradeIn));
+      const inst = Number(d.installments) || 1;
+      const deviceMonthly = inst === 1 ? 0 : netDevicePrice / inst;
+      const deviceUpfront = inst === 1 ? netDevicePrice : 0;
+
+      const totalMonthly = serviceMonthly + deviceMonthly;
+      const initialTotal = Number(d.initialFee) + deviceUpfront;
+
+      // 24ヶ月分の端末代（分割回数が24未満なら全額、24以上なら24ヶ月分）
+      const deviceCost24 = inst === 1 ? netDevicePrice : deviceMonthly * Math.min(24, inst);
+      const serviceCost24 = serviceMonthly * 24;
+      const total24 = serviceCost24 + deviceCost24 + Number(d.initialFee);
+
+      return {
+        baseAndOp,
+        totalDiscount,
+        serviceMonthly,
+        deviceMonthly,
+        totalMonthly,
+        initialTotal,
+        serviceCost24,
+        deviceCost24,
+        total24
+      };
+    }
+
+    function renderTabs() {
+      const tabsEl = document.getElementById("deviceTabs");
+      tabsEl.innerHTML = "";
+      devices.forEach((d, idx) => {
+        const btn = document.createElement("button");
+        btn.className = `px-3 py-1.5 rounded-lg text-xs font-semibold transition border ${
+          idx === activeIndex
+            ? "bg-indigo-600 text-white border-indigo-600 shadow-sm"
+            : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100"
+        }`;
+        btn.textContent = d.label || `${idx + 1}台目`;
+        btn.onclick = () => {
+          activeIndex = idx;
+          renderAll();
+        };
+        tabsEl.appendChild(btn);
+      });
+
+      const addBtn = document.getElementById("addDeviceBtn");
+      addBtn.disabled = devices.length >= 5;
+      addBtn.classList.toggle("opacity-40", devices.length >= 5);
+      addBtn.classList.toggle("cursor-not-allowed", devices.length >= 5);
+    }
+
+    function renderForm() {
+      const d = devices[activeIndex];
+      const formEl = document.getElementById("deviceForm");
+      const plans = CARRIER_PLANS[d.carrier] || [];
+
+      formEl.innerHTML = `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">端末ラベル</label>
+            <input type="text" data-field="label" value="${d.label}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">契約種別</label>
+            <select data-field="contractType" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              ${CONTRACT_TYPES.map(t => `<option value="${t}" ${d.contractType === t ? "selected" : ""}>${t}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">キャリア</label>
+            <select id="carrierSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              ${Object.keys(CARRIER_PLANS).map(c => `<option value="${c}" ${d.carrier === c ? "selected" : ""}>${c}</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">料金プラン</label>
+            <select id="planSelect" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              ${plans.map(p => `<option value="${p.name}" ${d.planName === p.name ? "selected" : ""}>${p.name}（${p.price ? formatYen(p.price) : "自由入力"}）</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">プラン月額（円）</label>
+            <input type="number" min="0" data-field="planPrice" value="${d.planPrice}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">通話オプション</label>
+            <select data-field="callOptionPrice" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+              ${CALL_OPTIONS.map(o => `<option value="${o.price}" ${Number(d.callOptionPrice) === o.price ? "selected" : ""}>${o.name}（${formatYen(o.price)}）</option>`).join("")}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-600 mb-1">その他オプション（円）</label>
+            <input type="number" min="0" data-field="extraOptionPrice" value="${d.extraOptionPrice}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100">
+          <div class="text-xs font-semibold text-slate-700 mb-2">各種割引（月額・円）</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">家族割</label>
+              <input type="number" min="0" data-field="discountFamily" value="${d.discountFamily}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">光回線セット割</label>
+              <input type="number" min="0" data-field="discountInternet" value="${d.discountInternet}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">カード割など</label>
+              <input type="number" min="0" data-field="discountCard" value="${d.discountCard}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+        </div>
+
+        <div class="pt-2 border-t border-slate-100">
+          <div class="text-xs font-semibold text-slate-700 mb-2">端末代金・初期費用</div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">端末価格（円）</label>
+              <input type="number" min="0" data-field="devicePrice" value="${d.devicePrice}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">下取り・割引（円）</label>
+              <input type="number" min="0" data-field="tradeIn" value="${d.tradeIn}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">分割回数</label>
+              <select data-field="installments" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white">
+                ${INSTALLMENTS.map(n => `<option value="${n}" ${Number(d.installments) === n ? "selected" : ""}>${n === 1 ? "一括" : n + "回"}</option>`).join("")}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">初期費用（円）</label>
+              <input type="number" min="0" data-field="initialFee" value="${d.initialFee}" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+            </div>
+          </div>
+        </div>
+
+        <div class="flex justify-end pt-2 no-print">
+          ${devices.length > 1 ? `<button id="removeDeviceBtn" class="text-xs font-medium text-rose-600 hover:underline">この端末を削除</button>` : ""}
+        </div>
+      `;
+
+      // イベント登録
+      formEl.querySelectorAll("[data-field]").forEach(el => {
+        el.addEventListener("input", e => {
+          const field = e.target.dataset.field;
+          devices[activeIndex][field] = e.target.type === "number" || field === "installments" || field === "callOptionPrice"
+            ? Number(e.target.value) || 0
+            : e.target.value;
+          updateOutputs();
+          renderTabs();
+        });
+      });
+
+      document.getElementById("carrierSelect").addEventListener("change", e => {
+        const carrier = e.target.value;
+        const firstPlan = CARRIER_PLANS[carrier][0];
+        devices[activeIndex].carrier = carrier;
+        devices[activeIndex].planName = firstPlan.name;
+        devices[activeIndex].planPrice = firstPlan.price;
+        renderAll();
+      });
+
+      document.getElementById("planSelect").addEventListener("change", e => {
+        const planName = e.target.value;
+        const plan = CARRIER_PLANS[devices[activeIndex].carrier].find(p => p.name === planName);
+        devices[activeIndex].planName = planName;
+        if (plan && plan.price > 0) {
+          devices[activeIndex].planPrice = plan.price;
+        }
+        renderAll();
+      });
+
+      const removeBtn = document.getElementById("removeDeviceBtn");
+      if (removeBtn) {
+        removeBtn.addEventListener("click", () => {
+          devices.splice(activeIndex, 1);
+          activeIndex = Math.max(0, activeIndex - 1);
+          renderAll();
+        });
+      }
+    }
+
+    function updateOutputs() {
+      let sumMonthly = 0;
+      let sumInitial = 0;
+      let sum24 = 0;
+      let sumService24 = 0;
+      let sumDevice24 = 0;
+      let sumInitialFeeOnly = 0;
+
+      const tbody = document.getElementById("comparisonTableBody");
+      tbody.innerHTML = "";
+
+      const labels = [];
+      const totals24 = [];
+
+      devices.forEach((d, idx) => {
+        const c = calcDevice(d);
+        sumMonthly += c.totalMonthly;
+        sumInitial += c.initialTotal;
+        sum24 += c.total24;
+        sumService24 += c.serviceCost24;
+        sumDevice24 += c.deviceCost24;
+        sumInitialFeeOnly += Number(d.initialFee);
+
+        labels.push(d.label || `${idx + 1}台目`);
+        totals24.push(Math.round(c.total24));
+
+        const tr = document.createElement("tr");
+        tr.className = "hover:bg-slate-50";
+        tr.innerHTML = `
+          <td class="py-2.5 px-3 font-medium text-slate-900">${d.label}</td>
+          <td class="py-2.5 px-3">${d.carrier}</td>
+          <td class="py-2.5 px-3 text-slate-600">${d.planName}</td>
+          <td class="py-2.5 px-3 text-slate-600">${d.contractType}</td>
+          <td class="py-2.5 px-3 text-right">${formatYen(c.baseAndOp)}</td>
+          <td class="py-2.5 px-3 text-right text-emerald-600">-${formatYen(c.totalDiscount)}</td>
+          <td class="py-2.5 px-3 text-right">${formatYen(c.deviceMonthly)}</td>
+          <td class="py-2.5 px-3 text-right font-semibold text-indigo-600">${formatYen(c.totalMonthly)}</td>
+          <td class="py-2.5 px-3 text-right font-bold text-slate-900">${formatYen(c.total24)}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      document.getElementById("totalMonthly").textContent = formatYen(sumMonthly);
+      document.getElementById("totalInitial").textContent = formatYen(sumInitial);
+      document.getElementById("total24Months").textContent = formatYen(sum24);
+      document.getElementById("deviceCountLabel").textContent = `対象: ${devices.length}台`;
+
+      // 棒グラフ
+      const barCtx = document.getElementById("barChart").getContext("2d");
+      if (barChart) barChart.destroy();
+      barChart = new Chart(barCtx, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "2年間トータル（円）",
+            data: totals24,
+            backgroundColor: ["#4f46e5", "#10b981", "#f59e0b", "#0ea5e9", "#ec4899"],
+            borderRadius: 8
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: { callback: v => "¥" + Number(v).toLocaleString() }
+            }
+          }
+        }
+      });
+
+      // ドーナツグラフ
+      const dCtx = document.getElementById("doughnutChart").getContext("2d");
+      if (doughnutChart) doughnutChart.destroy();
+      doughnutChart = new Chart(dCtx, {
+        type: "doughnut",
+        data: {
+          labels: ["通信・オプション代（24ヶ月）", "端末代金（24ヶ月換算）", "初期費用"],
+          datasets: [{
+            data: [Math.round(sumService24), Math.round(sumDevice24), Math.round(sumInitialFeeOnly)],
+            backgroundColor: ["#4f46e5", "#10b981", "#94a3b8"]
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { position: "bottom" } }
+        }
+      });
+    }
+
+    function renderAll() {
+      renderTabs();
+      renderForm();
+      updateOutputs();
+    }
+
+    document.getElementById("addDeviceBtn").addEventListener("click", () => {
+      if (devices.length >= 5) return;
+      const num = devices.length + 1;
+      devices.push({
+        id: Date.now(),
+        label: `${num}台目`,
+        carrier: "ワイモバイル",
+        planName: "シンプル3 S（5GB）",
+        planPrice: 3058,
+        contractType: "新規契約",
+        callOptionPrice: 0,
+        extraOptionPrice: 0,
+        discountFamily: 0,
+        discountInternet: 0,
+        discountCard: 0,
+        devicePrice: 50000,
+        tradeIn: 0,
+        installments: 24,
+        initialFee: 3850
+      });
+      activeIndex = devices.length - 1;
+      renderAll();
+    });
+
+    document.getElementById("copySummaryBtn").addEventListener("click", () => {
+      const lines = ["【スマホ契約 複数台比較結果】"];
+      let sumMonthly = 0;
+      let sum24 = 0;
+      devices.forEach(d => {
+        const c = calcDevice(d);
+        sumMonthly += c.totalMonthly;
+        sum24 += c.total24;
+        lines.push(`・${d.label}：${d.carrier} / ${d.planName}（${d.contractType}） 月額 ${formatYen(c.totalMonthly)} / 2年総額 ${formatYen(c.total24)}`);
+      });
+      lines.push(`合計：月額 ${formatYen(sumMonthly)} / 2年総額 ${formatYen(sum24)}`);
+      navigator.clipboard.writeText(lines.join("\n")).then(() => {
+        alert("比較結果をクリップボードにコピーしました！");
+      });
+    });
+
+    renderAll();
+  </script>
+</body>
+</html>
